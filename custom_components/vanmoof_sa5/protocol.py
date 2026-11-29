@@ -9,7 +9,7 @@ from enum import IntEnum
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .cbor import decode_cbor
+from .cbor import decode_cbor, encode_cbor
 
 
 class PayloadType(IntEnum):
@@ -38,6 +38,7 @@ class Topic(IntEnum):
     ALARM = 110
     BELL_SOUND = 114
     BACKUP_CODE = 116
+    UNLOCK = 160
     LOCK_STATE_ALT = 161
     DISTANCE = 165
     FW_INFO = 192
@@ -156,6 +157,11 @@ def sign_challenge(challenge: bytes, private_key_b64: str) -> bytes:
     private_key = Ed25519PrivateKey.from_private_bytes(private_bytes)
     signature = private_key.sign(challenge)
     return bytes([PayloadType.AUTH_CHALLENGE]) + signature
+
+
+def build_topic_write(topic: int, value: object) -> bytes:
+    """Build a publish of one topic value (e.g. ux/lock/unlock = 1)."""
+    return bytes([PayloadType.TOPIC_CBOR]) + int(topic).to_bytes(2, "big") + encode_cbor(value)
 
 
 def build_subscribe_message(topics: list[int], *, unsubscribe: bool = False) -> bytes:

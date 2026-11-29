@@ -26,6 +26,13 @@ RESUBSCRIBE_PAUSE_SECONDS = 0.3
 
 STORAGE_VERSION = 1
 
+# Wake-and-read: unlock wakes the bike; the environment sensors only report
+# while it is awake, and only now and then, so listen longer.
+WAKE_LISTEN_SECONDS = 120.0
+# Keep listening this long after the temperature arrives, for the others.
+WAKE_GRACE_SECONDS = 5.0
+WAKE_TIMEOUT_SECONDS = 180
+
 # How long an irregularly sent value is kept while the bike stays in range.
 READING_MAX_AGE_SECONDS = 60 * 60
 

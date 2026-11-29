@@ -23,6 +23,8 @@ from .const import (
     SERVICE_UUID,
     SERVICE_UUID_NODASH,
     TOPIC_SCAN_SECONDS,
+    WAKE_GRACE_SECONDS,
+    WAKE_LISTEN_SECONDS,
     WRITE_CHAR_UUID,
 )
 from .models import BikeState, VanMoofBike
@@ -36,6 +38,7 @@ from .protocol import (
     build_certificate_message,
     build_fragments,
     build_subscribe_message,
+    build_topic_write,
     sign_challenge,
 )
 from .readings import (
@@ -62,11 +65,13 @@ class VanMoofBikeBleClient:
         bike: VanMoofBike,
         topic_scan: bool = False,
         environment_test: bool = False,
+        wake: bool = False,
     ) -> None:
         self._hass = hass
         self._bike = bike
         self._topic_scan = topic_scan
         self._environment_test = environment_test
+        self._wake = wake
 
     async def async_fetch_state(self) -> tuple[BikeState, str | None]:
         """Try all candidate advertisements until one authenticates."""
@@ -172,15 +177,26 @@ class VanMoofBikeBleClient:
                 client, write_uuid, build_subscribe_message(ALL_TOPICS)
             )
             probe: dict[str, dict[str, Any]] = {}
-            record = self._topic_scan or self._environment_test
+            record = self._topic_scan or self._environment_test or self._wake
             duration = TOPIC_SCAN_SECONDS if record else 5.0
             # Separate messages so the base subscription stays unchanged.
             for group in self._extra_subscriptions():
                 await self._async_write_fragments(
                     client, write_uuid, build_subscribe_message(group)
                 )
+            stop_topic: int | None = None
+            if self._wake:
+                # Subscribed first, so values sent on waking are not missed.
+                await self._async_write_fragments(
+                    client, write_uuid, build_topic_write(Topic.UNLOCK, 1)
+                )
+                duration = WAKE_LISTEN_SECONDS
+                stop_topic = ENVIRONMENT_TOPICS[0]
             topics = await self._async_collect_topics(
-                queue, duration=duration, probe=probe if record else None
+                queue,
+                duration=duration,
+                probe=probe if record else None,
+                stop_topic=stop_topic,
             )
         finally:
             await client.disconnect()
@@ -307,9 +323,11 @@ class VanMoofBikeBleClient:
         *,
         duration: float,
         probe: dict[str, dict[str, Any]] | None = None,
+        stop_topic: int | None = None,
     ) -> dict[int, Any]:
         topics: dict[int, Any] = {}
-        end = asyncio.get_running_loop().time() + duration
+        loop = asyncio.get_running_loop()
+        end = loop.time() + duration
         while True:
             remaining = end - asyncio.get_running_loop().time()
             if remaining <= 0:
@@ -320,6 +338,8 @@ class VanMoofBikeBleClient:
                 return topics
             if isinstance(message, TopicMessage):
                 topics[message.topic] = message.value
+                if stop_topic is not None and message.topic == stop_topic:
+                    end = min(end, loop.time() + WAKE_GRACE_SECONDS)
                 if probe is not None and message.topic in PROBE_TOPICS:
                     name = PROBE_TOPICS[message.topic]
                     probe[name] = {

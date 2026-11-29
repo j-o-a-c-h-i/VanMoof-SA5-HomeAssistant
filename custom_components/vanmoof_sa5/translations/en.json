@@ -85,7 +85,8 @@
       "in_range": { "name": "In range" }
     },
     "button": {
-      "refresh": { "name": "Refresh now" }
+      "refresh": { "name": "Refresh now" },
+      "wake_read": { "name": "Wake and read environment" }
     }
   }
 }

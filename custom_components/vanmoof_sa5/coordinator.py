@@ -25,6 +25,7 @@ from .const import (
     READING_MAX_AGE_SECONDS,
     STORAGE_VERSION,
     UPDATE_TIMEOUT_SECONDS,
+    WAKE_TIMEOUT_SECONDS,
 )
 from .models import BikeState, VanMoofBike
 
@@ -88,6 +89,9 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
         # filled in by the first background refresh once it completes.
         self.data = VanMoofCoordinatorData(bikes=dict(api.bikes), states={})
         self._store: Store = Store(hass, STORAGE_VERSION, storage_key(entry.entry_id))
+        self._wake_next = False
+        # One BLE session at a time, also when a press overlaps a poll.
+        self._ble_lock = asyncio.Lock()
 
     async def async_restore(self) -> None:
         """Bring back recent sensor values after a restart or reload."""
@@ -125,20 +129,23 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
                 raise ConfigEntryAuthFailed(str(err)) from err
             raise UpdateFailed(str(err)) from err
 
+        wake, self._wake_next = self._wake_next, False
+        timeout = WAKE_TIMEOUT_SECONDS if wake else UPDATE_TIMEOUT_SECONDS
         try:
-            states = await asyncio.wait_for(
-                self._async_fetch_all_states(), timeout=UPDATE_TIMEOUT_SECONDS
-            )
+            async with self._ble_lock:
+                states = await asyncio.wait_for(
+                    self._async_fetch_all_states(wake=wake), timeout=timeout
+                )
         except asyncio.TimeoutError as err:
             raise UpdateFailed(
-                f"Timed out after {UPDATE_TIMEOUT_SECONDS}s waiting for bike BLE updates"
+                f"Timed out after {timeout}s waiting for bike BLE updates"
             ) from err
 
         self.hass.async_create_task(self._async_persist_entry())
         await self._store.async_save(_dump_states(states))
         return VanMoofCoordinatorData(bikes=dict(self.api.bikes), states=states)
 
-    async def _async_fetch_all_states(self) -> dict[str, BikeState]:
+    async def _async_fetch_all_states(self, wake: bool = False) -> dict[str, BikeState]:
         states: dict[str, BikeState] = {}
         for bike in self.api.bikes.values():
             previous_state = None
@@ -152,6 +159,7 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
                     environment_test=self.entry.options.get(
                         CONF_ENVIRONMENT_TEST, False
                     ),
+                    wake=wake,
                 ).async_fetch_state()
                 if address and bike.ble_address != address:
                     bike.ble_address = address
@@ -201,3 +209,9 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
     async def async_manual_refresh(self) -> None:
         """Run an immediate refresh."""
         await self.async_request_refresh()
+
+    async def async_wake_and_read(self) -> None:
+        """Unlock (wakes the bike) and listen longer for the environment sensors."""
+        self._wake_next = True
+        # Runs up to a few minutes; do not keep the button press waiting.
+        self.hass.async_create_task(self.async_refresh())
