@@ -16,6 +16,7 @@ CONF_REFRESH_TOKEN = "refresh_token"
 CONF_BIKES = "bikes"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_TOPIC_SCAN = "topic_scan"
+CONF_ENVIRONMENT_TEST = "environment_test"
 
 # Extra listening time while scanning; telemetry is only pushed on change.
 TOPIC_SCAN_SECONDS = 20.0

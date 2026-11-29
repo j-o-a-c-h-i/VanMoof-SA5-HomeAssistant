@@ -23,7 +23,8 @@
         "title": "VanMoof options",
         "data": {
           "poll_interval": "Poll interval (seconds)",
-          "topic_scan": "Topic scan (diagnostic, temperature search)"
+          "topic_scan": "Topic scan (diagnostic, temperature search)",
+          "environment_test": "Environment test (requests only a few topics, other sensors pause)"
         }
       }
     }

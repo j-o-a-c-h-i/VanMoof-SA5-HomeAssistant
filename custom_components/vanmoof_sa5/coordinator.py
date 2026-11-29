@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from .api import VanMoofApiClient, VanMoofApiError
 from .ble import VanMoofBikeBleClient, VanMoofBleError
 from .const import (
+    CONF_ENVIRONMENT_TEST,
     CONF_POLL_INTERVAL,
     CONF_TOPIC_SCAN,
     DEFAULT_POLL_INTERVAL,
@@ -148,6 +149,9 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
                     self.hass,
                     bike,
                     topic_scan=self.entry.options.get(CONF_TOPIC_SCAN, False),
+                    environment_test=self.entry.options.get(
+                        CONF_ENVIRONMENT_TEST, False
+                    ),
                 ).async_fetch_state()
                 if address and bike.ble_address != address:
                     bike.ble_address = address

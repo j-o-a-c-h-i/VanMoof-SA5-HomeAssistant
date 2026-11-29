@@ -153,6 +153,12 @@ ENVIRONMENT_TOPICS: tuple[int, ...] = tuple(
 
 SENSOR_TOPICS: tuple[int, ...] = tuple(dict.fromkeys(item.topic for item in READINGS))
 
+# Exactly what 2.3.0b1 asked for, in its order, when it received environment
+# values. The environment test requests only these besides the base topics.
+ENVIRONMENT_TEST_TOPICS: tuple[int, ...] = (
+    0x0019, 0x0027, 0x0053, 0x0081, 0x0082, 0x0083, 0x0084, 0x0031, 0x0033, 0x0039,
+)
+
 # The topic scan also reports battery temperatures, which an owner certificate
 # is not expected to be allowed to read.
 PROBE_TOPICS: dict[int, str] = {

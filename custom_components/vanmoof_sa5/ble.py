@@ -37,7 +37,13 @@ from .protocol import (
     build_subscribe_message,
     sign_challenge,
 )
-from .readings import ENVIRONMENT_TOPICS, PROBE_TOPICS, READINGS, SENSOR_TOPICS
+from .readings import (
+    ENVIRONMENT_TEST_TOPICS,
+    ENVIRONMENT_TOPICS,
+    PROBE_TOPICS,
+    READINGS,
+    SENSOR_TOPICS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,11 +56,16 @@ class VanMoofBikeBleClient:
     """Connect to a single VanMoof bike over BLE."""
 
     def __init__(
-        self, hass: HomeAssistant, bike: VanMoofBike, topic_scan: bool = False
+        self,
+        hass: HomeAssistant,
+        bike: VanMoofBike,
+        topic_scan: bool = False,
+        environment_test: bool = False,
     ) -> None:
         self._hass = hass
         self._bike = bike
         self._topic_scan = topic_scan
+        self._environment_test = environment_test
 
     async def async_fetch_state(self) -> tuple[BikeState, str | None]:
         """Try all candidate advertisements until one authenticates."""
@@ -151,22 +162,15 @@ class VanMoofBikeBleClient:
                 client, write_uuid, build_subscribe_message(ALL_TOPICS)
             )
             probe: dict[str, dict[str, Any]] = {}
-            duration = 5.0
-            extra = set(SENSOR_TOPICS)
-            if self._topic_scan:
-                extra.update(PROBE_TOPICS)
-                duration = TOPIC_SCAN_SECONDS
-            # Separate messages so the base subscription stays unchanged and
-            # the environment sensors are asked for before the long tail.
-            for group in (
-                list(ENVIRONMENT_TOPICS),
-                sorted(extra - set(ALL_TOPICS) - set(ENVIRONMENT_TOPICS)),
-            ):
+            record = self._topic_scan or self._environment_test
+            duration = TOPIC_SCAN_SECONDS if record else 5.0
+            # Separate messages so the base subscription stays unchanged.
+            for group in self._extra_subscriptions():
                 await self._async_write_fragments(
                     client, write_uuid, build_subscribe_message(group)
                 )
             topics = await self._async_collect_topics(
-                queue, duration=duration, probe=probe if self._topic_scan else None
+                queue, duration=duration, probe=probe if record else None
             )
         finally:
             await client.disconnect()
@@ -191,6 +195,19 @@ class VanMoofBikeBleClient:
             probe=probe,
             readings=_decode_readings(topics),
         )
+
+    def _extra_subscriptions(self) -> list[list[int]]:
+        """Return the topic groups to request after the base subscription."""
+        if self._environment_test:
+            return [list(ENVIRONMENT_TEST_TOPICS)]
+        extra = set(SENSOR_TOPICS)
+        if self._topic_scan:
+            extra.update(PROBE_TOPICS)
+        # The environment sensors are asked for before the long tail.
+        return [
+            list(ENVIRONMENT_TOPICS),
+            sorted(extra - set(ALL_TOPICS) - set(ENVIRONMENT_TOPICS)),
+        ]
 
     async def _async_send_command_to_candidate(
         self, device: BLEDevice, command_hex: str

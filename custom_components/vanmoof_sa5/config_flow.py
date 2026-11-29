@@ -18,6 +18,7 @@ from .api import (
     VanMoofNoSupportedBikesError,
 )
 from .const import (
+    CONF_ENVIRONMENT_TEST,
     CONF_POLL_INTERVAL,
     CONF_TOPIC_SCAN,
     DEFAULT_POLL_INTERVAL,
@@ -116,6 +117,12 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_TOPIC_SCAN,
                         default=self.config_entry.options.get(CONF_TOPIC_SCAN, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_ENVIRONMENT_TEST,
+                        default=self.config_entry.options.get(
+                            CONF_ENVIRONMENT_TEST, False
+                        ),
                     ): bool,
                 }
             ),
