@@ -15,7 +15,11 @@
   "options": {
     "step": {
       "init": {
-        "title": "VanMoof options"
+        "title": "VanMoof options",
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "topic_scan": "Topic scan (diagnostic, temperature search)"
+        }
       }
     }
   },
@@ -29,7 +33,8 @@
       "last_seen": { "name": "Last seen" },
       "light_mode": { "name": "Light mode" },
       "firmware_info": { "name": "Firmware info" },
-      "errors": { "name": "Errors" }
+      "errors": { "name": "Errors" },
+      "topic_scan": { "name": "Topic scan" }
     },
     "binary_sensor": {
       "locked": { "name": "Locked" },

@@ -15,7 +15,13 @@ from homeassistant.util import dt as dt_util
 
 from .api import VanMoofApiClient, VanMoofApiError
 from .ble import VanMoofBikeBleClient, VanMoofBleError
-from .const import CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL, DOMAIN, UPDATE_TIMEOUT_SECONDS
+from .const import (
+    CONF_POLL_INTERVAL,
+    CONF_TOPIC_SCAN,
+    DEFAULT_POLL_INTERVAL,
+    DOMAIN,
+    UPDATE_TIMEOUT_SECONDS,
+)
 from .models import BikeState, VanMoofBike
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,10 +85,17 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
             if self.data:
                 previous_state = self.data.states.get(bike.unique_id)
             try:
-                state, address = await VanMoofBikeBleClient(self.hass, bike).async_fetch_state()
+                state, address = await VanMoofBikeBleClient(
+                    self.hass,
+                    bike,
+                    topic_scan=self.entry.options.get(CONF_TOPIC_SCAN, False),
+                ).async_fetch_state()
                 if address and bike.ble_address != address:
                     bike.ble_address = address
                 state.last_seen = dt_util.utcnow()
+                # Keep earlier answers: many topics are only sent on change.
+                if previous_state:
+                    state.probe = {**previous_state.probe, **state.probe}
                 states[bike.unique_id] = state
             except VanMoofBleError as err:
                 _LOGGER.warning(
@@ -101,6 +114,7 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
                     ),
                     last_seen=previous_state.last_seen if previous_state else None,
                     errors=str(err),
+                    probe=previous_state.probe if previous_state else {},
                 )
         return states
 

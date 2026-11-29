@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import struct
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -82,6 +83,23 @@ ALL_TOPICS: list[int] = [
 ]
 
 
+# Read-only probe list for the topic scan. Ids and names come from the S5
+# firmware 1.5.0 topic registry (github.com/Knight1/vanmoof-s5-decomp).
+# The bike silently ignores ids that the certificate role may not read.
+PROBE_TOPICS: dict[int, str] = {
+    0x0019: "power/battery/primary/info/temperature",
+    0x0027: "power/battery/lipo/info/temp",
+    0x0053: "ride/info/motor_temperature",
+    0x0081: "ux/sensor/light",
+    0x0082: "ux/sensor/humidity",
+    0x0083: "ux/sensor/temperature",
+    0x0084: "ux/sensor/air",
+    0x0031: "device/battery_primary/status",
+    0x0033: "device/charger/status",
+    0x0039: "device/motor_control/status",
+}
+
+
 @dataclass(slots=True)
 class TopicMessage:
     """Decoded topic message."""
@@ -89,6 +107,7 @@ class TopicMessage:
     topic: int
     topic_name: str
     value: object | None
+    raw_hex: str = ""
 
 
 @dataclass(slots=True)
@@ -162,6 +181,16 @@ def build_subscribe_message(topics: list[int]) -> bytes:
     return bytes([PayloadType.SUBSCRIBE]) + control_topic + topic_bytes
 
 
+def certificate_role(certificate_b64: str) -> int | None:
+    """Return the role field of a certificate (64 byte signature + CBOR map)."""
+    try:
+        payload, _ = decode_cbor(base64.b64decode(certificate_b64)[64:])
+        role = payload.get("r") if isinstance(payload, dict) else None
+    except (IndexError, TypeError, ValueError, struct.error):
+        return None
+    return role if isinstance(role, int) else None
+
+
 def parse_message(data: bytes) -> S5Message | None:
     """Parse a reassembled payload."""
     if not data:
@@ -192,11 +221,15 @@ def parse_message(data: bytes) -> S5Message | None:
         topic = int.from_bytes(rest[:2], "big")
         value: object | None = None
         if len(rest) > 2:
-            value, _ = decode_cbor(rest, 2)
+            try:
+                value, _ = decode_cbor(rest, 2)
+            except (IndexError, TypeError, ValueError, struct.error):
+                value = None
         return TopicMessage(
             topic=topic,
             topic_name=TOPIC_NAMES.get(topic, f"topic_{topic}"),
             value=value,
+            raw_hex=rest[2:].hex(),
         )
 
     return None

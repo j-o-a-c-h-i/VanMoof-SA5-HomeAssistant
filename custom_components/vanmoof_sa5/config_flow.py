@@ -19,6 +19,7 @@ from .api import (
 )
 from .const import (
     CONF_POLL_INTERVAL,
+    CONF_TOPIC_SCAN,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
 )
@@ -92,14 +93,11 @@ class VanMoofConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return VanMoofOptionsFlow(config_entry)
+        return VanMoofOptionsFlow()
 
 
 class VanMoofOptionsFlow(config_entries.OptionsFlow):
     """Handle VanMoof SA5 options."""
-
-    def __init__(self, config_entry) -> None:
-        self.config_entry = config_entry
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
@@ -114,7 +112,11 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
                         default=self.config_entry.options.get(
                             CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL
                         ),
-                    ): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600))
+                    ): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
+                    vol.Optional(
+                        CONF_TOPIC_SCAN,
+                        default=self.config_entry.options.get(CONF_TOPIC_SCAN, False),
+                    ): bool,
                 }
             ),
         )

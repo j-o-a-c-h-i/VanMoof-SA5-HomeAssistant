@@ -16,9 +16,10 @@ from homeassistant.const import EntityCategory, UnitOfLength, PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import CONF_TOPIC_SCAN, DOMAIN
 from .coordinator import VanMoofDataUpdateCoordinator
 from .entity import VanMoofEntity
+from .protocol import certificate_role
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -101,6 +102,11 @@ async def async_setup_entry(
     entities: list[VanMoofSensor] = []
     for bike_id in coordinator.data.bikes:
         entities.extend(VanMoofSensor(coordinator, bike_id, description) for description in SENSORS)
+    if entry.options.get(CONF_TOPIC_SCAN, False):
+        entities.extend(
+            VanMoofTopicScanSensor(coordinator, bike_id)
+            for bike_id in coordinator.data.bikes
+        )
     async_add_entities(entities)
 
 
@@ -126,3 +132,32 @@ class VanMoofSensor(VanMoofEntity, SensorEntity):
     @property
     def available(self) -> bool:
         return self.entity_description.always_available or self.bike_state.available
+
+
+class VanMoofTopicScanSensor(VanMoofEntity, SensorEntity):
+    """Diagnostic sensor listing which probe topics the bike has answered."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "topic_scan"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: VanMoofDataUpdateCoordinator, bike_id: str) -> None:
+        super().__init__(coordinator, bike_id)
+        self._attr_unique_id = f"{bike_id}_topic_scan"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.bike_state.probe)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        bike = self.coordinator.data.bikes[self._bike_id]
+        return {
+            "certificate_role": certificate_role(bike.certificate or ""),
+            "power_state": self.bike_state.raw_topics.get(1),
+            "topics": self.bike_state.probe,
+        }
+
+    @property
+    def available(self) -> bool:
+        return True

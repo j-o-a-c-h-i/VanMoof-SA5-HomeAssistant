@@ -14,16 +14,19 @@ from bleak_retry_connector import establish_connection
 
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .const import (
     APP_CHAR_UUID,
     SERVICE_UUID,
     SERVICE_UUID_NODASH,
+    TOPIC_SCAN_SECONDS,
     WRITE_CHAR_UUID,
 )
 from .models import BikeState, VanMoofBike
 from .protocol import (
     ALL_TOPICS,
+    PROBE_TOPICS,
     Topic,
     AuthMessage,
     ChallengeMessage,
@@ -45,9 +48,12 @@ class VanMoofBleError(Exception):
 class VanMoofBikeBleClient:
     """Connect to a single VanMoof bike over BLE."""
 
-    def __init__(self, hass: HomeAssistant, bike: VanMoofBike) -> None:
+    def __init__(
+        self, hass: HomeAssistant, bike: VanMoofBike, topic_scan: bool = False
+    ) -> None:
         self._hass = hass
         self._bike = bike
+        self._topic_scan = topic_scan
 
     async def async_fetch_state(self) -> tuple[BikeState, str | None]:
         """Try all candidate advertisements until one authenticates."""
@@ -143,7 +149,17 @@ class VanMoofBikeBleClient:
             await self._async_write_fragments(
                 client, write_uuid, build_subscribe_message(ALL_TOPICS)
             )
-            topics = await self._async_collect_topics(queue, duration=5.0)
+            probe: dict[str, dict[str, Any]] = {}
+            duration = 5.0
+            if self._topic_scan:
+                # Separate message so the normal subscription stays unchanged.
+                await self._async_write_fragments(
+                    client, write_uuid, build_subscribe_message(list(PROBE_TOPICS))
+                )
+                duration = TOPIC_SCAN_SECONDS
+            topics = await self._async_collect_topics(
+                queue, duration=duration, probe=probe if self._topic_scan else None
+            )
         finally:
             await client.disconnect()
 
@@ -164,6 +180,7 @@ class VanMoofBikeBleClient:
             firmware_info=_stringify_value(topics.get(Topic.FW_INFO)),
             errors=_stringify_value(topics.get(Topic.ERRORS)),
             raw_topics=topics,
+            probe=probe,
         )
 
     async def _async_send_command_to_candidate(
@@ -249,7 +266,11 @@ class VanMoofBikeBleClient:
                 return message
 
     async def _async_collect_topics(
-        self, queue: asyncio.Queue[Any], *, duration: float
+        self,
+        queue: asyncio.Queue[Any],
+        *,
+        duration: float,
+        probe: dict[str, dict[str, Any]] | None = None,
     ) -> dict[int, Any]:
         topics: dict[int, Any] = {}
         end = asyncio.get_running_loop().time() + duration
@@ -263,6 +284,26 @@ class VanMoofBikeBleClient:
                 return topics
             if isinstance(message, TopicMessage):
                 topics[message.topic] = message.value
+                if probe is not None and message.topic in PROBE_TOPICS:
+                    name = PROBE_TOPICS[message.topic]
+                    probe[name] = {
+                        "id": f"0x{message.topic:04x}",
+                        "value": _json_safe(message.value),
+                        "raw": message.raw_hex,
+                        "seen": dt_util.utcnow().isoformat(),
+                    }
+                    _LOGGER.info("Topic scan %s: %s", name, probe[name])
+
+
+def _json_safe(value: object) -> object:
+    """Make a decoded CBOR value safe to expose as a state attribute."""
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 def _coerce_int(value: object | None) -> int | None:
