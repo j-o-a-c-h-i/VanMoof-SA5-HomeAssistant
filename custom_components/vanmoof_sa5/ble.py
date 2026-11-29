@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     APP_CHAR_UUID,
+    RESUBSCRIBE_PAUSE_SECONDS,
     SERVICE_UUID,
     SERVICE_UUID_NODASH,
     TOPIC_SCAN_SECONDS,
@@ -158,6 +159,15 @@ class VanMoofBikeBleClient:
             write_uuid = await self._async_authenticate_connection(
                 client, queue, notification_handler
             )
+            # The bike does not resend a value for a topic it already forwards,
+            # and may keep subscriptions between connections. Drop the extra
+            # topics first so the new subscription sends their current values.
+            await self._async_write_fragments(
+                client,
+                write_uuid,
+                build_subscribe_message(_resubscribe_topics(), unsubscribe=True),
+            )
+            await asyncio.sleep(RESUBSCRIBE_PAUSE_SECONDS)
             await self._async_write_fragments(
                 client, write_uuid, build_subscribe_message(ALL_TOPICS)
             )
@@ -319,6 +329,12 @@ class VanMoofBikeBleClient:
                         "seen": dt_util.utcnow().isoformat(),
                     }
                     _LOGGER.info("Topic scan %s: %s", name, probe[name])
+
+
+def _resubscribe_topics() -> list[int]:
+    """Return every extra topic this integration may ask for."""
+    extra = set(SENSOR_TOPICS) | set(PROBE_TOPICS) | set(ENVIRONMENT_TEST_TOPICS)
+    return sorted(extra - set(ALL_TOPICS))
 
 
 def _json_safe(value: object) -> object:

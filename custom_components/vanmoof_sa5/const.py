@@ -21,6 +21,9 @@ CONF_ENVIRONMENT_TEST = "environment_test"
 # Extra listening time while scanning; telemetry is only pushed on change.
 TOPIC_SCAN_SECONDS = 20.0
 
+# Pause between dropping and renewing the extra subscriptions.
+RESUBSCRIBE_PAUSE_SECONDS = 0.3
+
 STORAGE_VERSION = 1
 
 # How long an irregularly sent value is kept while the bike stays in range.

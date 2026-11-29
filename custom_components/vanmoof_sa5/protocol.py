@@ -44,6 +44,7 @@ class Topic(IntEnum):
     FIND_MY = 225
     ERRORS = 255
     SUBSCRIBE_CONTROL = 0xE001
+    UNSUBSCRIBE_CONTROL = 0xE002
 
 
 TOPIC_NAMES: dict[int, str] = {
@@ -157,9 +158,10 @@ def sign_challenge(challenge: bytes, private_key_b64: str) -> bytes:
     return bytes([PayloadType.AUTH_CHALLENGE]) + signature
 
 
-def build_subscribe_message(topics: list[int]) -> bytes:
-    """Build the topic subscription message."""
-    control_topic = Topic.SUBSCRIBE_CONTROL.to_bytes(2, "big")
+def build_subscribe_message(topics: list[int], *, unsubscribe: bool = False) -> bytes:
+    """Build the topic subscription (or unsubscription) message."""
+    control = Topic.UNSUBSCRIBE_CONTROL if unsubscribe else Topic.SUBSCRIBE_CONTROL
+    control_topic = int(control).to_bytes(2, "big")
     topic_bytes = b"".join(int(topic).to_bytes(2, "big") for topic in topics)
     return bytes([PayloadType.SUBSCRIBE]) + control_topic + topic_bytes
 
