@@ -55,6 +55,13 @@ def plain(value: object) -> str | float | int | None:
     return value[:MAX_STATE_LENGTH]
 
 
+def switch(value: object) -> str | None:
+    """Return on or off for a boolean flag."""
+    if isinstance(value, bool) or value in (0, 1):
+        return "on" if value else "off"
+    return None
+
+
 def names(mapping: dict[int, str]) -> Callable[[object], str | float | int | None]:
     """Translate known codes, keep unknown ones visible."""
     def decode(value: object) -> str | float | int | None:
@@ -133,8 +140,15 @@ READINGS: tuple[Reading, ...] = (
     _ride("motor_speed", 0x0055, "ride/info/motor_speed"),
     _ride("motor_current", 0x0056, "ride/info/motor_current"),
     _ride("brake_level", 0x0057, "ride/brake_level"),
-    _ride("boost", 0x0060, "ride/boost"),
+    Reading("boost", 0x0060, "ride/boost", switch, enabled=False),
     _ride("calories", 0x0049, "ride/info/calories"),
+)
+
+# Subscribed first, in their own message: they are only forwarded now and then.
+ENVIRONMENT_TOPICS: tuple[int, ...] = tuple(
+    dict.fromkeys(
+        item.topic for item in READINGS if item.name.startswith("ux/sensor/")
+    )
 )
 
 SENSOR_TOPICS: tuple[int, ...] = tuple(dict.fromkeys(item.topic for item in READINGS))

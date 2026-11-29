@@ -37,7 +37,7 @@ from .protocol import (
     build_subscribe_message,
     sign_challenge,
 )
-from .readings import PROBE_TOPICS, READINGS, SENSOR_TOPICS
+from .readings import ENVIRONMENT_TOPICS, PROBE_TOPICS, READINGS, SENSOR_TOPICS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -156,11 +156,15 @@ class VanMoofBikeBleClient:
             if self._topic_scan:
                 extra.update(PROBE_TOPICS)
                 duration = TOPIC_SCAN_SECONDS
-            # Separate message so the base subscription stays unchanged.
-            await self._async_write_fragments(
-                client, write_uuid,
-                build_subscribe_message(sorted(extra - set(ALL_TOPICS))),
-            )
+            # Separate messages so the base subscription stays unchanged and
+            # the environment sensors are asked for before the long tail.
+            for group in (
+                list(ENVIRONMENT_TOPICS),
+                sorted(extra - set(ALL_TOPICS) - set(ENVIRONMENT_TOPICS)),
+            ):
+                await self._async_write_fragments(
+                    client, write_uuid, build_subscribe_message(group)
+                )
             topics = await self._async_collect_topics(
                 queue, duration=duration, probe=probe if self._topic_scan else None
             )
