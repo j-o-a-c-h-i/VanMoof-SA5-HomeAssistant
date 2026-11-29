@@ -171,6 +171,7 @@ class VanMoofBikeBleClient:
             in_range=True,
             battery_level=_coerce_int(topics.get(Topic.BATTERY_LEVEL)),
             module_battery=_coerce_int(topics.get(Topic.MODULE_BATTERY)),
+            temperature=_map_temperature(topics.get(Topic.TEMPERATURE)),
             locked=_map_locked(topics.get(Topic.LOCK_STATE)),
             distance_km=_map_distance(topics.get(Topic.DISTANCE)),
             power_level=_map_power(topics.get(Topic.POWER_LEVEL)),
@@ -308,6 +309,13 @@ def _json_safe(value: object) -> object:
 
 def _coerce_int(value: object | None) -> int | None:
     return int(value) if isinstance(value, int | float) else None
+
+
+def _map_temperature(value: object | None) -> float | None:
+    """Return degrees Celsius, or None if missing or implausible."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return round(float(value), 1) if -40 <= value <= 85 else None
 
 
 def _map_locked(value: object | None) -> bool | None:

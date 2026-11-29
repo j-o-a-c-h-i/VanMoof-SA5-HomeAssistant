@@ -40,6 +40,7 @@ class BikeState:
     in_range: bool
     battery_level: int | None = None
     module_battery: int | None = None
+    temperature: float | None = None
     locked: bool | None = None
     distance_km: float | None = None
     power_level: str | None = None
