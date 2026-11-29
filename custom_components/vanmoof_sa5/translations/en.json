@@ -82,6 +82,7 @@
     },
     "binary_sensor": {
       "locked": { "name": "Locked" },
+      "charging": { "name": "Charging" },
       "in_range": { "name": "In range" }
     },
     "button": {
