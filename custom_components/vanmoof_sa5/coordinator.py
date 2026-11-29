@@ -20,11 +20,18 @@ from .const import (
     CONF_TOPIC_SCAN,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    READING_MAX_AGE_SECONDS,
     UPDATE_TIMEOUT_SECONDS,
 )
 from .models import BikeState, VanMoofBike
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _fresh(readings: dict) -> dict:
+    """Return the readings that are still young enough to show."""
+    limit = dt_util.utcnow() - timedelta(seconds=READING_MAX_AGE_SECONDS)
+    return {key: item for key, item in readings.items() if item[1] >= limit}
 
 
 @dataclass(slots=True)
@@ -96,25 +103,32 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
                 # Keep earlier answers: many topics are only sent on change.
                 if previous_state:
                     state.probe = {**previous_state.probe, **state.probe}
+                    state.readings = {
+                        **_fresh(previous_state.readings),
+                        **state.readings,
+                    }
                 states[bike.unique_id] = state
             except VanMoofBleError as err:
                 _LOGGER.warning(
                     "VanMoof BLE update failed for %s: %s", bike.frame_number, err
                 )
+                out_of_range = "No nearby VanMoof BLE advertisements were found" in str(err)
                 states[bike.unique_id] = BikeState(
                     available=False,
                     in_range=False,
                     power_level=previous_state.power_level if previous_state else None,
                     light_mode=previous_state.light_mode if previous_state else None,
                     speed_limit=previous_state.speed_limit if previous_state else None,
-                    connection_state=(
-                        "out_of_range"
-                        if "No nearby VanMoof BLE advertisements were found" in str(err)
-                        else "error"
-                    ),
+                    connection_state="out_of_range" if out_of_range else "error",
                     last_seen=previous_state.last_seen if previous_state else None,
                     errors=str(err),
                     probe=previous_state.probe if previous_state else {},
+                    # A bike that left may come back colder: drop old values.
+                    readings=(
+                        previous_state.readings
+                        if previous_state and not out_of_range
+                        else {}
+                    ),
                 )
         return states
 

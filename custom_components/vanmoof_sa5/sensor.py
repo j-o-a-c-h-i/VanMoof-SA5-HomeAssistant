@@ -25,6 +25,12 @@ from .const import CONF_TOPIC_SCAN, DOMAIN
 from .coordinator import VanMoofDataUpdateCoordinator
 from .entity import VanMoofEntity
 from .protocol import certificate_role
+from .readings import READINGS, Reading
+
+_UNITS = {
+    "temperature": (UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE),
+    "humidity": (PERCENTAGE, SensorDeviceClass.HUMIDITY),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,15 +55,6 @@ SENSORS: tuple[VanMoofSensorDescription, ...] = (
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda state: state.module_battery,
-    ),
-    VanMoofSensorDescription(
-        key="temperature",
-        translation_key="temperature",
-        has_entity_name=True,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        device_class=SensorDeviceClass.TEMPERATURE,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda state: state.temperature,
     ),
     VanMoofSensorDescription(
         key="distance",
@@ -116,6 +113,10 @@ async def async_setup_entry(
     entities: list[VanMoofSensor] = []
     for bike_id in coordinator.data.bikes:
         entities.extend(VanMoofSensor(coordinator, bike_id, description) for description in SENSORS)
+    for bike_id in coordinator.data.bikes:
+        async_add_entities(
+            VanMoofReadingSensor(coordinator, bike_id, reading) for reading in READINGS
+        )
     if entry.options.get(CONF_TOPIC_SCAN, False):
         entities.extend(
             VanMoofTopicScanSensor(coordinator, bike_id)
@@ -146,6 +147,46 @@ class VanMoofSensor(VanMoofEntity, SensorEntity):
     @property
     def available(self) -> bool:
         return self.entity_description.always_available or self.bike_state.available
+
+
+class VanMoofReadingSensor(VanMoofEntity, SensorEntity):
+    """Sensor showing the latest value of one bike topic."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: VanMoofDataUpdateCoordinator,
+        bike_id: str,
+        reading: Reading,
+    ) -> None:
+        super().__init__(coordinator, bike_id)
+        self._key = reading.key
+        self._attr_unique_id = f"{bike_id}_{reading.key}"
+        self._attr_translation_key = reading.key
+        self._attr_entity_registry_enabled_default = reading.enabled
+        if reading.diagnostic:
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        if reading.measurement:
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        if reading.key in _UNITS:
+            unit, device_class = _UNITS[reading.key]
+            self._attr_native_unit_of_measurement = unit
+            self._attr_device_class = device_class
+
+    @property
+    def native_value(self) -> Any:
+        item = self.bike_state.readings.get(self._key)
+        return item[0] if item else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        item = self.bike_state.readings.get(self._key)
+        return {"last_received": item[1].isoformat()} if item else {}
+
+    @property
+    def available(self) -> bool:
+        return self.bike_state.available
 
 
 class VanMoofTopicScanSensor(VanMoofEntity, SensorEntity):

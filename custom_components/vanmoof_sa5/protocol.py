@@ -38,7 +38,6 @@ class Topic(IntEnum):
     ALARM = 110
     BELL_SOUND = 114
     BACKUP_CODE = 116
-    TEMPERATURE = 0x0083
     LOCK_STATE_ALT = 161
     DISTANCE = 165
     FW_INFO = 192
@@ -58,7 +57,6 @@ TOPIC_NAMES: dict[int, str] = {
     Topic.LIGHT_MODE: "light_mode",
     Topic.ALARM: "alarm",
     Topic.BELL_SOUND: "bell_sound",
-    Topic.TEMPERATURE: "temperature",
     Topic.LOCK_STATE_ALT: "lock_state_alt",
     Topic.DISTANCE: "distance",
     Topic.FW_INFO: "fw_info",
@@ -82,25 +80,7 @@ ALL_TOPICS: list[int] = [
     Topic.SPEED,
     Topic.GEAR,
     Topic.MODULE_BATTERY,
-    Topic.TEMPERATURE,
 ]
-
-
-# Read-only probe list for the topic scan. Ids and names come from the S5
-# firmware 1.5.0 topic registry (github.com/Knight1/vanmoof-s5-decomp).
-# The bike silently ignores ids that the certificate role may not read.
-PROBE_TOPICS: dict[int, str] = {
-    0x0019: "power/battery/primary/info/temperature",
-    0x0027: "power/battery/lipo/info/temp",
-    0x0053: "ride/info/motor_temperature",
-    0x0081: "ux/sensor/light",
-    0x0082: "ux/sensor/humidity",
-    0x0083: "ux/sensor/temperature",
-    0x0084: "ux/sensor/air",
-    0x0031: "device/battery_primary/status",
-    0x0033: "device/charger/status",
-    0x0039: "device/motor_control/status",
-}
 
 
 @dataclass(slots=True)

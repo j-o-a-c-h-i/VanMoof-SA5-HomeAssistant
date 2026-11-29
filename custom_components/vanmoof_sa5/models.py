@@ -40,7 +40,6 @@ class BikeState:
     in_range: bool
     battery_level: int | None = None
     module_battery: int | None = None
-    temperature: float | None = None
     locked: bool | None = None
     distance_km: float | None = None
     power_level: str | None = None
@@ -52,3 +51,4 @@ class BikeState:
     errors: str | None = None
     raw_topics: dict[int, Any] = field(default_factory=dict)
     probe: dict[str, dict[str, Any]] = field(default_factory=dict)
+    readings: dict[str, tuple[Any, datetime]] = field(default_factory=dict)

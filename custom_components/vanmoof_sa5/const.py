@@ -20,6 +20,9 @@ CONF_TOPIC_SCAN = "topic_scan"
 # Extra listening time while scanning; telemetry is only pushed on change.
 TOPIC_SCAN_SECONDS = 20.0
 
+# How long an irregularly sent value is kept while the bike stays in range.
+READING_MAX_AGE_SECONDS = 60 * 60
+
 API_KEY = "fcb38d47-f14b-30cf-843b-26283f6a5819"
 API_BASE_URL = "https://api.vanmoof-api.com/v8"
 BIKE_API_BASE_URL = "https://bikeapi.production.vanmoof.cloud"

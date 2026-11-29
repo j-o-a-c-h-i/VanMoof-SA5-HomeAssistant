@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from datetime import datetime
 from typing import Any
 
 from bleak import BleakClient
@@ -26,7 +27,6 @@ from .const import (
 from .models import BikeState, VanMoofBike
 from .protocol import (
     ALL_TOPICS,
-    PROBE_TOPICS,
     Topic,
     AuthMessage,
     ChallengeMessage,
@@ -37,6 +37,7 @@ from .protocol import (
     build_subscribe_message,
     sign_challenge,
 )
+from .readings import PROBE_TOPICS, READINGS, SENSOR_TOPICS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -151,12 +152,15 @@ class VanMoofBikeBleClient:
             )
             probe: dict[str, dict[str, Any]] = {}
             duration = 5.0
+            extra = set(SENSOR_TOPICS)
             if self._topic_scan:
-                # Separate message so the normal subscription stays unchanged.
-                await self._async_write_fragments(
-                    client, write_uuid, build_subscribe_message(list(PROBE_TOPICS))
-                )
+                extra.update(PROBE_TOPICS)
                 duration = TOPIC_SCAN_SECONDS
+            # Separate message so the base subscription stays unchanged.
+            await self._async_write_fragments(
+                client, write_uuid,
+                build_subscribe_message(sorted(extra - set(ALL_TOPICS))),
+            )
             topics = await self._async_collect_topics(
                 queue, duration=duration, probe=probe if self._topic_scan else None
             )
@@ -171,7 +175,6 @@ class VanMoofBikeBleClient:
             in_range=True,
             battery_level=_coerce_int(topics.get(Topic.BATTERY_LEVEL)),
             module_battery=_coerce_int(topics.get(Topic.MODULE_BATTERY)),
-            temperature=_map_temperature(topics.get(Topic.TEMPERATURE)),
             locked=_map_locked(topics.get(Topic.LOCK_STATE)),
             distance_km=_map_distance(topics.get(Topic.DISTANCE)),
             power_level=_map_power(topics.get(Topic.POWER_LEVEL)),
@@ -182,6 +185,7 @@ class VanMoofBikeBleClient:
             errors=_stringify_value(topics.get(Topic.ERRORS)),
             raw_topics=topics,
             probe=probe,
+            readings=_decode_readings(topics),
         )
 
     async def _async_send_command_to_candidate(
@@ -311,11 +315,17 @@ def _coerce_int(value: object | None) -> int | None:
     return int(value) if isinstance(value, int | float) else None
 
 
-def _map_temperature(value: object | None) -> float | None:
-    """Return degrees Celsius, or None if missing or implausible."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return round(float(value), 1) if -40 <= value <= 85 else None
+def _decode_readings(topics: dict[int, Any]) -> dict[str, tuple[Any, datetime]]:
+    """Decode the sensor values that arrived during this connection."""
+    now = dt_util.utcnow()
+    result: dict[str, tuple[Any, datetime]] = {}
+    for reading in READINGS:
+        if reading.topic not in topics:
+            continue
+        value = reading.decode(topics[reading.topic])
+        if value is not None:
+            result[reading.key] = (value, now)
+    return result
 
 
 def _map_locked(value: object | None) -> bool | None:

@@ -15,7 +15,9 @@ Home Assistant integration for the VanMoof S/A5 e-bike series. This custom integ
 - Battery sensor
 - Lock state, power level, light mode & speed limit
 - Total distance
-- Bike temperature (ambient sensor inside the bike, not the battery cells)
+- Bike environment sensors: temperature (not the battery cells), humidity, light and air
+- Lock state, settings and module status; ride data sensors are disabled by default
+- Environment values are sent irregularly: the last value is kept for up to 60 minutes while the bike is in range
 - BLE-based communication with automatic reconnection
 
 ## Install via HACS
