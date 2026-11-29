@@ -15,7 +15,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "VanMoof options"
+        "title": "VanMoof options",
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "topic_scan": "Topic scan (diagnostic, temperature search)",
+          "environment_test": "Environment test (requests only a few topics, other sensors pause)"
+        }
       }
     }
   },
@@ -23,20 +28,61 @@
     "sensor": {
       "battery": { "name": "Battery" },
       "module_battery": { "name": "Module battery" },
+      "temperature": { "name": "Temperature" },
+      "humidity": { "name": "Humidity" },
+      "light_level": { "name": "Light level" },
+      "voc": { "name": "VOC index" },
+      "nox": { "name": "NOx index" },
+      "lock_state": { "name": "Lock state" },
+      "gear": { "name": "Gear" },
+      "region": { "name": "Region" },
+      "alarm_setting": { "name": "Alarm setting" },
+      "bell_sound": { "name": "Bell sound" },
+      "brake_lights": { "name": "Brake lights" },
+      "turning_lights": { "name": "Turning lights" },
+      "shift_levels": { "name": "Shift levels" },
+      "battery_status": { "name": "Battery status" },
+      "charger_status": { "name": "Charger status" },
+      "motor_status": { "name": "Motor status" },
+      "ble_status": { "name": "BLE status" },
+      "secondary_battery_status": { "name": "Secondary battery status" },
+      "elock_status": { "name": "E-lock status" },
+      "eshifter_status": { "name": "E-shifter status" },
+      "frontlight_status": { "name": "Frontlight status" },
+      "bridge_status": { "name": "Bridge status" },
+      "modem_status": { "name": "Modem status" },
+      "motor_sensor_status": { "name": "Motor sensor status" },
+      "power_control_status": { "name": "Power control status" },
+      "power_pedal_status": { "name": "Power pedal status" },
+      "rearlight_status": { "name": "Rearlight status" },
+      "user_ecu_status": { "name": "User ECU status" },
+      "speed": { "name": "Speed" },
+      "trip_distance": { "name": "Trip distance" },
+      "pedal_rpm": { "name": "Pedal RPM" },
+      "motor_temperature": { "name": "Motor temperature" },
+      "torque": { "name": "Torque" },
+      "motor_speed": { "name": "Motor speed" },
+      "motor_current": { "name": "Motor current" },
+      "brake_level": { "name": "Brake level" },
+      "boost": { "name": "Boost" },
+      "calories": { "name": "Calories" },
       "distance": { "name": "Distance" },
       "power_level": { "name": "Power level" },
       "connection_state": { "name": "Connection state" },
       "last_seen": { "name": "Last seen" },
       "light_mode": { "name": "Light mode" },
       "firmware_info": { "name": "Firmware info" },
-      "errors": { "name": "Errors" }
+      "errors": { "name": "Errors" },
+      "topic_scan": { "name": "Topic scan" }
     },
     "binary_sensor": {
       "locked": { "name": "Locked" },
+      "charging": { "name": "Charging" },
       "in_range": { "name": "In range" }
     },
     "button": {
-      "refresh": { "name": "Refresh now" }
+      "refresh": { "name": "Refresh now" },
+      "wake_read": { "name": "Wake and read environment" }
     }
   }
 }

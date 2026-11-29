@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Iterable
 
 
@@ -74,6 +75,9 @@ def decode_cbor(buf: bytes, offset: int = 0) -> tuple[object | None, int]:
     elif additional == 26:
         value = int.from_bytes(buf[offset + 1 : offset + 5], "big")
         header_size = 5
+    elif additional == 27:
+        value = int.from_bytes(buf[offset + 1 : offset + 9], "big")
+        header_size = 9
     elif additional == 31:
         if major == 4:
             return _decode_indefinite_array(buf, offset)
@@ -120,10 +124,10 @@ def decode_cbor(buf: bytes, offset: int = 0) -> tuple[object | None, int]:
             return True, 1
         if additional == 22:
             return None, 1
-        if additional == 26:
-            import struct
-
-            return struct.unpack(">f", buf[offset + 1 : offset + 5])[0], 5
+        formats = {25: ">e", 26: ">f", 27: ">d"}
+        if additional in formats:
+            number = struct.unpack(formats[additional], buf[offset + 1 : offset + header_size])[0]
+            return number, header_size
         return value, header_size
 
     return None, header_size

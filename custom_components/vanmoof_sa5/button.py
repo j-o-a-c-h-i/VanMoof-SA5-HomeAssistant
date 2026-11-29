@@ -19,6 +19,11 @@ BUTTONS: tuple[ButtonEntityDescription, ...] = (
         translation_key="refresh",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # Unlocks the bike to wake it, then listens up to two minutes.
+    ButtonEntityDescription(
+        key="wake_read",
+        translation_key="wake_read",
+    ),
 )
 
 
@@ -53,4 +58,7 @@ class VanMoofRefreshButton(VanMoofEntity, ButtonEntity):
         self._attr_unique_id = f"{bike_id}_{description.key}"
 
     async def async_press(self) -> None:
-        await self.coordinator.async_manual_refresh()
+        if self.entity_description.key == "wake_read":
+            await self.coordinator.async_wake_and_read()
+        else:
+            await self.coordinator.async_manual_refresh()

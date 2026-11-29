@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from datetime import datetime
 from typing import Any
 
 from bleak import BleakClient
@@ -14,11 +15,16 @@ from bleak_retry_connector import establish_connection
 
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .const import (
     APP_CHAR_UUID,
+    RESUBSCRIBE_PAUSE_SECONDS,
     SERVICE_UUID,
     SERVICE_UUID_NODASH,
+    TOPIC_SCAN_SECONDS,
+    WAKE_GRACE_SECONDS,
+    WAKE_LISTEN_SECONDS,
     WRITE_CHAR_UUID,
 )
 from .models import BikeState, VanMoofBike
@@ -32,7 +38,15 @@ from .protocol import (
     build_certificate_message,
     build_fragments,
     build_subscribe_message,
+    build_topic_write,
     sign_challenge,
+)
+from .readings import (
+    ENVIRONMENT_TEST_TOPICS,
+    ENVIRONMENT_TOPICS,
+    PROBE_TOPICS,
+    READINGS,
+    SENSOR_TOPICS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,9 +59,19 @@ class VanMoofBleError(Exception):
 class VanMoofBikeBleClient:
     """Connect to a single VanMoof bike over BLE."""
 
-    def __init__(self, hass: HomeAssistant, bike: VanMoofBike) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        bike: VanMoofBike,
+        topic_scan: bool = False,
+        environment_test: bool = False,
+        wake: bool = False,
+    ) -> None:
         self._hass = hass
         self._bike = bike
+        self._topic_scan = topic_scan
+        self._environment_test = environment_test
+        self._wake = wake
 
     async def async_fetch_state(self) -> tuple[BikeState, str | None]:
         """Try all candidate advertisements until one authenticates."""
@@ -140,10 +164,40 @@ class VanMoofBikeBleClient:
             write_uuid = await self._async_authenticate_connection(
                 client, queue, notification_handler
             )
+            # The bike does not resend a value for a topic it already forwards,
+            # and may keep subscriptions between connections. Drop the extra
+            # topics first so the new subscription sends their current values.
+            await self._async_write_fragments(
+                client,
+                write_uuid,
+                build_subscribe_message(_resubscribe_topics(), unsubscribe=True),
+            )
+            await asyncio.sleep(RESUBSCRIBE_PAUSE_SECONDS)
             await self._async_write_fragments(
                 client, write_uuid, build_subscribe_message(ALL_TOPICS)
             )
-            topics = await self._async_collect_topics(queue, duration=5.0)
+            probe: dict[str, dict[str, Any]] = {}
+            record = self._topic_scan or self._environment_test or self._wake
+            duration = TOPIC_SCAN_SECONDS if record else 5.0
+            # Separate messages so the base subscription stays unchanged.
+            for group in self._extra_subscriptions():
+                await self._async_write_fragments(
+                    client, write_uuid, build_subscribe_message(group)
+                )
+            stop_topic: int | None = None
+            if self._wake:
+                # Subscribed first, so values sent on waking are not missed.
+                await self._async_write_fragments(
+                    client, write_uuid, build_topic_write(Topic.UNLOCK, 1)
+                )
+                duration = WAKE_LISTEN_SECONDS
+                stop_topic = ENVIRONMENT_TOPICS[0]
+            topics = await self._async_collect_topics(
+                queue,
+                duration=duration,
+                probe=probe if record else None,
+                stop_topic=stop_topic,
+            )
         finally:
             await client.disconnect()
 
@@ -155,7 +209,7 @@ class VanMoofBikeBleClient:
             in_range=True,
             battery_level=_coerce_int(topics.get(Topic.BATTERY_LEVEL)),
             module_battery=_coerce_int(topics.get(Topic.MODULE_BATTERY)),
-            locked=_map_locked(topics.get(Topic.LOCK_STATE)),
+            locked=_map_locked(topics.get(Topic.LOCK_STATE_ALT)),
             distance_km=_map_distance(topics.get(Topic.DISTANCE)),
             power_level=_map_power(topics.get(Topic.POWER_LEVEL)),
             light_mode=_map_light(topics.get(Topic.LIGHT_MODE)),
@@ -164,7 +218,22 @@ class VanMoofBikeBleClient:
             firmware_info=_stringify_value(topics.get(Topic.FW_INFO)),
             errors=_stringify_value(topics.get(Topic.ERRORS)),
             raw_topics=topics,
+            probe=probe,
+            readings=_decode_readings(topics),
         )
+
+    def _extra_subscriptions(self) -> list[list[int]]:
+        """Return the topic groups to request after the base subscription."""
+        if self._environment_test:
+            return [list(ENVIRONMENT_TEST_TOPICS)]
+        extra = set(SENSOR_TOPICS)
+        if self._topic_scan:
+            extra.update(PROBE_TOPICS)
+        # The environment sensors are asked for before the long tail.
+        return [
+            list(ENVIRONMENT_TOPICS),
+            sorted(extra - set(ALL_TOPICS) - set(ENVIRONMENT_TOPICS)),
+        ]
 
     async def _async_send_command_to_candidate(
         self, device: BLEDevice, command_hex: str
@@ -249,10 +318,16 @@ class VanMoofBikeBleClient:
                 return message
 
     async def _async_collect_topics(
-        self, queue: asyncio.Queue[Any], *, duration: float
+        self,
+        queue: asyncio.Queue[Any],
+        *,
+        duration: float,
+        probe: dict[str, dict[str, Any]] | None = None,
+        stop_topic: int | None = None,
     ) -> dict[int, Any]:
         topics: dict[int, Any] = {}
-        end = asyncio.get_running_loop().time() + duration
+        loop = asyncio.get_running_loop()
+        end = loop.time() + duration
         while True:
             remaining = end - asyncio.get_running_loop().time()
             if remaining <= 0:
@@ -263,16 +338,56 @@ class VanMoofBikeBleClient:
                 return topics
             if isinstance(message, TopicMessage):
                 topics[message.topic] = message.value
+                if stop_topic is not None and message.topic == stop_topic:
+                    end = min(end, loop.time() + WAKE_GRACE_SECONDS)
+                if probe is not None and message.topic in PROBE_TOPICS:
+                    name = PROBE_TOPICS[message.topic]
+                    probe[name] = {
+                        "id": f"0x{message.topic:04x}",
+                        "value": _json_safe(message.value),
+                        "raw": message.raw_hex,
+                        "seen": dt_util.utcnow().isoformat(),
+                    }
+                    _LOGGER.info("Topic scan %s: %s", name, probe[name])
+
+
+def _resubscribe_topics() -> list[int]:
+    """Return every extra topic this integration may ask for."""
+    extra = set(SENSOR_TOPICS) | set(PROBE_TOPICS) | set(ENVIRONMENT_TEST_TOPICS)
+    return sorted(extra - set(ALL_TOPICS))
+
+
+def _json_safe(value: object) -> object:
+    """Make a decoded CBOR value safe to expose as a state attribute."""
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 def _coerce_int(value: object | None) -> int | None:
     return int(value) if isinstance(value, int | float) else None
 
 
+def _decode_readings(topics: dict[int, Any]) -> dict[str, tuple[Any, datetime]]:
+    """Decode the sensor values that arrived during this connection."""
+    now = dt_util.utcnow()
+    result: dict[str, tuple[Any, datetime]] = {}
+    for reading in READINGS:
+        if reading.topic not in topics:
+            continue
+        value = reading.decode(topics[reading.topic])
+        if value is not None:
+            result[reading.key] = (value, now)
+    return result
+
+
 def _map_locked(value: object | None) -> bool | None:
-    if not isinstance(value, int):
-        return None
-    return value != 3
+    """Map ux/lock/info/state: 1 is locked, 3 and 5 are unlocked."""
+    return {1: True, 3: False, 5: False}.get(value) if isinstance(value, int) else None
 
 
 def _map_distance(value: object | None) -> float | None:

@@ -50,3 +50,5 @@ class BikeState:
     firmware_info: str | None = None
     errors: str | None = None
     raw_topics: dict[int, Any] = field(default_factory=dict)
+    probe: dict[str, dict[str, Any]] = field(default_factory=dict)
+    readings: dict[str, tuple[Any, datetime]] = field(default_factory=dict)

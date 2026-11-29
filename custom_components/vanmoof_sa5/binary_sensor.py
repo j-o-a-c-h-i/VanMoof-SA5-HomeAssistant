@@ -29,7 +29,15 @@ BINARY_SENSORS: tuple[VanMoofBinarySensorDescription, ...] = (
         key="locked",
         translation_key="locked",
         device_class=BinarySensorDeviceClass.LOCK,
-        value_fn=lambda state: state.locked,
+        # For the lock device class "on" means unlocked.
+        value_fn=lambda state: None if state.locked is None else not state.locked,
+    ),
+    VanMoofBinarySensorDescription(
+        key="charging",
+        translation_key="charging",
+        device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
+        # Power state (topic 0x0001): 2 standby, 3 operational, 4 charging.
+        value_fn=lambda state: _is_charging(state.raw_topics.get(1)),
     ),
     VanMoofBinarySensorDescription(
         key="in_range",
@@ -38,6 +46,13 @@ BINARY_SENSORS: tuple[VanMoofBinarySensorDescription, ...] = (
         value_fn=lambda state: state.in_range,
     ),
 )
+
+
+def _is_charging(power_state: Any) -> bool | None:
+    """Return True while the bike reports the charging power state."""
+    if isinstance(power_state, bool) or not isinstance(power_state, int):
+        return None
+    return power_state == 4
 
 
 async def async_setup_entry(

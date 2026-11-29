@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import base64
+import struct
 from dataclasses import dataclass
 from enum import IntEnum
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .cbor import decode_cbor
+from .cbor import decode_cbor, encode_cbor
 
 
 class PayloadType(IntEnum):
@@ -37,12 +38,14 @@ class Topic(IntEnum):
     ALARM = 110
     BELL_SOUND = 114
     BACKUP_CODE = 116
+    UNLOCK = 160
     LOCK_STATE_ALT = 161
     DISTANCE = 165
     FW_INFO = 192
     FIND_MY = 225
     ERRORS = 255
     SUBSCRIBE_CONTROL = 0xE001
+    UNSUBSCRIBE_CONTROL = 0xE002
 
 
 TOPIC_NAMES: dict[int, str] = {
@@ -89,6 +92,7 @@ class TopicMessage:
     topic: int
     topic_name: str
     value: object | None
+    raw_hex: str = ""
 
 
 @dataclass(slots=True)
@@ -155,11 +159,27 @@ def sign_challenge(challenge: bytes, private_key_b64: str) -> bytes:
     return bytes([PayloadType.AUTH_CHALLENGE]) + signature
 
 
-def build_subscribe_message(topics: list[int]) -> bytes:
-    """Build the topic subscription message."""
-    control_topic = Topic.SUBSCRIBE_CONTROL.to_bytes(2, "big")
+def build_topic_write(topic: int, value: object) -> bytes:
+    """Build a publish of one topic value (e.g. ux/lock/unlock = 1)."""
+    return bytes([PayloadType.TOPIC_CBOR]) + int(topic).to_bytes(2, "big") + encode_cbor(value)
+
+
+def build_subscribe_message(topics: list[int], *, unsubscribe: bool = False) -> bytes:
+    """Build the topic subscription (or unsubscription) message."""
+    control = Topic.UNSUBSCRIBE_CONTROL if unsubscribe else Topic.SUBSCRIBE_CONTROL
+    control_topic = int(control).to_bytes(2, "big")
     topic_bytes = b"".join(int(topic).to_bytes(2, "big") for topic in topics)
     return bytes([PayloadType.SUBSCRIBE]) + control_topic + topic_bytes
+
+
+def certificate_role(certificate_b64: str) -> int | None:
+    """Return the role field of a certificate (64 byte signature + CBOR map)."""
+    try:
+        payload, _ = decode_cbor(base64.b64decode(certificate_b64)[64:])
+        role = payload.get("r") if isinstance(payload, dict) else None
+    except (IndexError, TypeError, ValueError, struct.error):
+        return None
+    return role if isinstance(role, int) else None
 
 
 def parse_message(data: bytes) -> S5Message | None:
@@ -192,11 +212,15 @@ def parse_message(data: bytes) -> S5Message | None:
         topic = int.from_bytes(rest[:2], "big")
         value: object | None = None
         if len(rest) > 2:
-            value, _ = decode_cbor(rest, 2)
+            try:
+                value, _ = decode_cbor(rest, 2)
+            except (IndexError, TypeError, ValueError, struct.error):
+                value = None
         return TopicMessage(
             topic=topic,
             topic_name=TOPIC_NAMES.get(topic, f"topic_{topic}"),
             value=value,
+            raw_hex=rest[2:].hex(),
         )
 
     return None
