@@ -29,7 +29,8 @@ BINARY_SENSORS: tuple[VanMoofBinarySensorDescription, ...] = (
         key="locked",
         translation_key="locked",
         device_class=BinarySensorDeviceClass.LOCK,
-        value_fn=lambda state: state.locked,
+        # For the lock device class "on" means unlocked.
+        value_fn=lambda state: None if state.locked is None else not state.locked,
     ),
     VanMoofBinarySensorDescription(
         key="in_range",

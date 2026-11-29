@@ -179,7 +179,7 @@ class VanMoofBikeBleClient:
             in_range=True,
             battery_level=_coerce_int(topics.get(Topic.BATTERY_LEVEL)),
             module_battery=_coerce_int(topics.get(Topic.MODULE_BATTERY)),
-            locked=_map_locked(topics.get(Topic.LOCK_STATE)),
+            locked=_map_locked(topics.get(Topic.LOCK_STATE_ALT)),
             distance_km=_map_distance(topics.get(Topic.DISTANCE)),
             power_level=_map_power(topics.get(Topic.POWER_LEVEL)),
             light_mode=_map_light(topics.get(Topic.LIGHT_MODE)),
@@ -333,9 +333,8 @@ def _decode_readings(topics: dict[int, Any]) -> dict[str, tuple[Any, datetime]]:
 
 
 def _map_locked(value: object | None) -> bool | None:
-    if not isinstance(value, int):
-        return None
-    return value != 3
+    """Map ux/lock/info/state: 1 is locked, 3 and 5 are unlocked."""
+    return {1: True, 3: False, 5: False}.get(value) if isinstance(value, int) else None
 
 
 def _map_distance(value: object | None) -> float | None:
