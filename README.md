@@ -18,6 +18,9 @@ Home Assistant integration for the VanMoof S/A5 e-bike series. This custom integ
 - Bike environment sensors: temperature (not the battery cells), humidity, light and air
 - Lock state, settings and module status; ride data sensors are disabled by default
 - Environment values are sent irregularly: the last value is kept for up to 60 minutes, also across restarts, and dropped when the bike misses two polls
+- The bike only reports the environment sensors while it is awake (charging, riding). Parked in standby it sends none. Seen: values arrive ~10 min after charging starts
+- Charging binary sensor, from the bike's own power state (4 = charging)
+- "Wake and read environment" button: unlocks the bike (which wakes it if it was locked) and listens up to 2 minutes. Normal polls never unlock
 - BLE-based communication with automatic reconnection
 
 ## Install via HACS
